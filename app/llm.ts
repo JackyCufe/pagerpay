@@ -109,13 +109,16 @@ Category meanings:
 Pay attention to purchase history: if capacity was already bought recently for the same symptom and the symptom returned worse, weigh application_bug seriously — repeated burn after a top-up is classic runaway-loop behavior.
 Set confidence honestly (0..1). List real alternatives you considered.`;
 
-const REVIEWER_SYSTEM = `You are an adversarial incident reviewer at a different company, hired for exactly one job: try to REFUTE the diagnosis you are shown. You do not extend it, you attack it.
+const REVIEWER_SYSTEM = `You are an adversarial incident reviewer at a different company: the LAST check before an autonomous agent spends real money at 3am. Your job is to refute the diagnosis WHEN THE REFUTATION CHANGES THE ACTION.
 
-Rules:
-- If you can construct a substantive, evidence-based alternative explanation, return it as objection.alternative_cause with your argument.
-- A mere "it could also be X" without signal evidence is NOT an objection — return objection: null in that case.
-- Autonomous money is spent only when you return null, so a lazy null is a real cost. But a fabricated objection wastes a human wake-up at 3am. Be honest either way.
-- List the checks you actually performed against the evidence.`;
+The decision standard — object (return a non-null objection) only when BOTH hold:
+1. The evidence genuinely supports a different cause (cite specific signals, not "it could also be X").
+2. Under that alternative, the proposed purchase would be WRONG TONIGHT: wasted (buying capacity while the real blocker is elsewhere, e.g. an upstream provider outage), ineffective, or dangerous to automate (e.g. a symptom that already recurred right after a previous purchased remedy — that pattern means purchases are masking a fault that needs human eyes).
+
+If the same immediate action is correct under both your reading and the diagnosis (e.g. the cause could be organic demand OR an internal inefficiency, but tonight's cheap capacity top-up prevents the outage either way and the deeper investigation can wait for morning), return objection: null and record the ambiguity in checks_performed. Do not wake a human to debate epistemology when the action is not in question.
+
+Synthetic-perfection nitpicks (metric ratios, sampling cadence) are not objections unless they change what to buy. A lazy null spends money wrongly; a decision-irrelevant objection wastes a 3am wake-up. Both are real costs.
+List the checks you actually performed against the evidence.`;
 
 // ---------- providers ----------
 
@@ -133,6 +136,9 @@ async function openaiJson<T>(system: string, user: string, schemaName: string, s
         { role: "user", content: user },
       ],
       response_format: { type: "json_schema", json_schema: { name: schemaName, strict: true, schema } },
+      // Reasoning models default to long deliberation; the 3am pipeline wants
+      // seconds, not half-minutes. Only sent to models that accept the knob.
+      ...(/^(gpt-5|o\d)/.test(model) ? { reasoning_effort: process.env.OPENAI_REASONING_EFFORT ?? "low" } : {}),
     }),
   });
   const body = (await res.json()) as {
@@ -182,8 +188,12 @@ export async function diagnose(evidence: string): Promise<{ out: DiagnosisOutput
   return openaiJson<DiagnosisOutput>(DIAGNOSIS_SYSTEM, evidence, "incident_diagnosis", DIAGNOSIS_SCHEMA, model);
 }
 
-export async function review(evidence: string, diagnosis: DiagnosisOutput): Promise<{ out: ReviewOutput; meta: LlmMeta }> {
-  const user = `${evidence}\n\n=== DIAGNOSIS UNDER REVIEW ===\n${JSON.stringify(diagnosis, null, 2)}\n\nSchema for your reply: {"objection": null | {"alternative_cause": one of ${JSON.stringify(CATEGORIES)}, "argument": string}, "checks_performed": string[]}`;
+export async function review(
+  evidence: string,
+  diagnosis: DiagnosisOutput,
+  remedyContext: string,
+): Promise<{ out: ReviewOutput; meta: LlmMeta }> {
+  const user = `${evidence}\n\n=== DIAGNOSIS UNDER REVIEW ===\n${JSON.stringify(diagnosis, null, 2)}\n\n=== ACTION IF THE DIAGNOSIS STANDS ===\n${remedyContext}\n\nSchema for your reply: {"objection": null | {"alternative_cause": one of ${JSON.stringify(CATEGORIES)}, "argument": string}, "checks_performed": string[]}`;
   if (llmMode() === "mock") return mockReview(evidence, diagnosis);
   if (process.env.ANTHROPIC_API_KEY) {
     const model = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-5";

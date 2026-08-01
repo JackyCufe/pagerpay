@@ -8,6 +8,7 @@
     "vendors": "tsx vendors/main.ts",
     "app": "tsx app/main.ts",
     "act": "tsx scripts/act.ts",
+    "rehearse": "tsx scripts/rehearse.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

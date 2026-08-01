@@ -49,6 +49,17 @@ export function categoryToClass(category: CauseCategory): IncidentClass | null {
   }
 }
 
+/**
+ * Where a still-rising utilization metric is heading. Detection fires on the
+ * rising edge of a surge, so sizing a remedy against the INSTANTANEOUS value
+ * under-buys; extrapolate ~15 virtual minutes along the observed slope
+ * (history-only reasoning — the agent never reads fault-script internals).
+ */
+function projectedPeak(current: number, slopePerMin: number): number {
+  if (slopePerMin <= 0.2) return current;
+  return Math.min(100, current + slopePerMin * 15);
+}
+
 /** Would this SKU's effect actually pull the signals out of the danger zone? */
 function project(cls: IncidentClass, sku: CatalogSku, snap: SimSnapshot): { adequate: boolean; note: string } {
   const m = snap.metrics;
@@ -60,16 +71,22 @@ function project(cls: IncidentClass, sku: CatalogSku, snap: SimSnapshot): { adeq
     const adequate = hoursAfter > hoursToMorning + 0.25; // margin past 07:00
     return {
       adequate,
-      note: `+${sku.effect.delta}% quota at ${burn}%/hr burn → ~${hoursAfter.toFixed(1)}h runway vs ${hoursToMorning.toFixed(1)}h until morning`,
+      note: `+${sku.effect.delta}% quota at ${burn.toFixed(1)}%/hr burn → ~${hoursAfter.toFixed(1)}h runway vs ${hoursToMorning.toFixed(1)}h until morning`,
     };
   }
   if (cls === "cdn_saturation") {
-    const after = m.bandwidth_util_pct + sku.effect.delta;
+    const peak = projectedPeak(m.bandwidth_util_pct, snap.derived.bandwidth_util_slope);
+    const after = peak + sku.effect.delta;
     const adequate = after < 85;
-    return { adequate, note: `util ${m.bandwidth_util_pct.toFixed(0)}% ${sku.effect.delta}pt → ~${after.toFixed(0)}% (${adequate ? "below" : "still at/above"} the 85% error threshold)` };
+    const heading = peak > m.bandwidth_util_pct + 1 ? ` (heading ~${peak.toFixed(0)}% at +${snap.derived.bandwidth_util_slope.toFixed(1)}pt/min)` : "";
+    return {
+      adequate,
+      note: `util ${m.bandwidth_util_pct.toFixed(0)}%${heading} ${sku.effect.delta}pt → ~${after.toFixed(0)}% (${adequate ? "below" : "still at/above"} the 85% error threshold)`,
+    };
   }
-  const after = m.cpu_util_pct + sku.effect.delta;
-  return { adequate: after < 85, note: `cpu ${m.cpu_util_pct.toFixed(0)}% ${sku.effect.delta}pt → ~${after.toFixed(0)}%` };
+  const peak = projectedPeak(m.cpu_util_pct, snap.derived.cpu_util_slope);
+  const after = peak + sku.effect.delta;
+  return { adequate: after < 85, note: `cpu ${m.cpu_util_pct.toFixed(0)}%→~${peak.toFixed(0)}% ${sku.effect.delta}pt → ~${after.toFixed(0)}%` };
 }
 
 export interface RemedySelection {
@@ -123,7 +140,11 @@ export function bleedPerHr(cls: IncidentClass, snap: SimSnapshot, revenuePerHr: 
   return 0;
 }
 
-/** Cost of doing nothing until the 07:00 human, given current signals. */
+/**
+ * Cost of doing nothing until the 07:00 human. "Doing nothing" against a
+ * still-growing surge means eating the PROJECTED bleed, not today's — the same
+ * trend extrapolation the adequacy check uses.
+ */
 export function waitingCostUntilMorning(cls: IncidentClass, snap: SimSnapshot, revenuePerHr: number, mitigated: boolean): { cost: number; formula: string } {
   const hoursToMorning = snap.minutes_until_morning / 60;
   if (cls === "quota_burn") {
@@ -134,6 +155,17 @@ export function waitingCostUntilMorning(cls: IncidentClass, snap: SimSnapshot, r
     return {
       cost,
       formula: `quota dead by ${snap.derived.quota_exhaust_eta_hhmm} → ${outageHours.toFixed(1)}h of full outage before 07:00 × $${revenuePerHr}/hr = $${cost}`,
+    };
+  }
+  if (cls === "cdn_saturation") {
+    const amp = mitigated ? 3 : 5;
+    const peakUtil = Math.min(100, snap.metrics.bandwidth_util_pct + Math.max(0, snap.derived.bandwidth_util_slope) * 15);
+    const errProj = Math.max(snap.metrics.error_rate_5xx_pct, peakUtil >= 85 ? Math.min(2 + (peakUtil - 85), 15) : snap.metrics.error_rate_5xx_pct);
+    const bleedProj = Math.round(revenuePerHr * Math.min(1, (errProj / 100) * amp));
+    const cost = Math.round(bleedProj * hoursToMorning);
+    return {
+      cost,
+      formula: `5xx heading to ~${errProj.toFixed(0)}% on the current surge trajectory → ~$${bleedProj}/hr × ${hoursToMorning.toFixed(1)}h until 07:00 = $${cost}`,
     };
   }
   const bleed = bleedPerHr(cls, snap, revenuePerHr, mitigated);

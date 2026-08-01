@@ -145,11 +145,24 @@ export class AgentLoop {
     return [
       `=== SERVICE ===`,
       `${svc.name} — revenue ≈ $${svc.revenue_rate_per_hr}/hr. Solo founder, asleep until 07:00.`,
+      `Topology: AI-writing API product behind a SINGLE edge/CDN proxy (EdgeCache fronts EVERYTHING: API responses, app pages, and static assets — like a Cloudflare setup). The origin web tier is a thin async proxy; LLM API calls are the hot path and dominant cost. Key failure mode: when the edge bandwidth allotment saturates, the EDGE itself serves 5xx and requests never reach origin — so origin CPU/queue stay calm during an edge outage. error_rate_5xx_pct is measured at the edge (what users see); edge_requests_per_min counts all edge traffic.`,
+      `Context pinned by the founder: launched on Product Hunt this week — overnight usage surges from US-timezone signups are expected and legitimate.`,
       `=== ALERT ===`,
       `${incident.kind} alert, class hint from monitoring: { "class": "${incident.class}" }, opened ${incident.opened_at_virtual}`,
       incident.recurrence_of ? `NOTE: monitoring links this to earlier incident ${incident.recurrence_of} (same class, resolved, recurred within ${RECURRENCE_LOOKBACK_HR}h).` : "",
       `=== CURRENT SIGNALS ===`,
-      JSON.stringify(snap, null, 1),
+      // Redacted view: the LLMs see what monitoring sees — never the fault
+      // scripts or pending effects (that would be an oracle leak).
+      JSON.stringify(
+        {
+          virtual_time: snap.virtual_hhmm,
+          minutes_until_morning: snap.minutes_until_morning,
+          metrics: snap.metrics,
+          derived: snap.derived,
+        },
+        null,
+        1,
+      ),
       `=== RECENT SAMPLES (oldest→newest) ===`,
       hist.map((h) => `${h.virtual_hhmm} ${JSON.stringify(h.metrics)}`).join("\n"),
       `=== TONIGHT'S HISTORY ===`,
@@ -186,12 +199,24 @@ export class AgentLoop {
       this.store.setIncidentStatus(incident, "REVIEWING");
       const diagnosisRow = this.store.state.diagnoses[incident.diagnosis_id!];
       const evidence = this.buildEvidence(incident, snap);
-      const { out, meta } = await review(evidence, {
-        root_cause: diagnosisRow.root_cause,
-        confidence: diagnosisRow.confidence,
-        rationale: diagnosisRow.rationale,
-        alternatives_considered: diagnosisRow.alternatives_considered,
-      });
+      // The reviewer judges decision-relevance, so it must see what would be
+      // bought if the diagnosis stands (preliminary selection, same math gate 3
+      // will run).
+      const prelim = selectRemedy(diagnosisRow.root_cause.category, snap);
+      const econ = waitingCostUntilMorning(incident.class, snap, this.revenue(), incident.mitigations_applied.length > 0);
+      const remedyContext = prelim.chosen
+        ? `The agent would buy: ${prelim.chosen.vendor_name} ${prelim.chosen.name} for $${prelim.chosen.price} (${prelim.chosen.projection_note}). Cost of waiting until 07:00 instead: ${econ.formula}.`
+        : `No purchasable remedy maps to this cause — the agent would escalate to the human rather than buy anything.`;
+      const { out, meta } = await review(
+        evidence,
+        {
+          root_cause: diagnosisRow.root_cause,
+          confidence: diagnosisRow.confidence,
+          rationale: diagnosisRow.rationale,
+          alternatives_considered: diagnosisRow.alternatives_considered,
+        },
+        remedyContext,
+      );
       const v = {
         id: this.store.newId("rv"),
         incident_id: incident.id,
@@ -350,8 +375,12 @@ export class AgentLoop {
     const bleed = bleedPerHr(incident.class, snap, this.revenue(), mitigated);
     const waiting = waitingCostUntilMorning(incident.class, snap, this.revenue(), mitigated);
     const eta = snap.derived.quota_exhaust_eta_min;
+    // design.md §5: the economics-gate waiting-cost number doubles as the
+    // notification-severity switch — judge on the projected hourly cost of
+    // waiting, not the instantaneous (possibly just-mitigated) bleed.
+    const projectedHourly = waiting.cost / Math.max(0.1, snap.minutes_until_morning / 60);
     const severity: "wake" | "morning" =
-      bleed >= WAKE_BLEED_PER_HR || (incident.class === "quota_burn" && eta !== null && eta < WAKE_QUOTA_ETA_MIN) ? "wake" : "morning";
+      projectedHourly >= WAKE_BLEED_PER_HR || (incident.class === "quota_burn" && eta !== null && eta < WAKE_QUOTA_ETA_MIN) ? "wake" : "morning";
 
     const card = composeApprovalCard({
       incident,
