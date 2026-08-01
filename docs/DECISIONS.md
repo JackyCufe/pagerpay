@@ -1,0 +1,12 @@
+# DECISIONS — in-hackathon deviations & discoveries
+
+One line per entry, newest first. Anything that changes or sharpens [design.md](design.md) / [tech-design.md](tech-design.md) lands here the moment it happens.
+
+- **2026-08-01** Day-1 item #5 **resolved from API docs, zero calls**: mock vendors never call Prava. Mandate charges mint card-shaped one-time credentials (`token`/`dynamicCvv`/expiry); the vendor checkout endpoint just accepts a card payload, and **our app** settles via `POST /v1/mandates/{id}/charges/{txnId}/report` (`APPROVED`/`DECLINED`). Same shape for session flows via `report-status`.
+- **2026-08-01** New protocol facts not in the pre-hackathon appendix: `mandate_setup.max_charges` (total charge-count cap, default **1** — must set explicitly for standing mandates); charge `reference` is an idempotency key (we will pass the incident id → the one-purchase-per-incident stop-loss also holds at the payment layer); over-cap charge is an **in-band** failure (`status:"failed"`, `THRESHOLD_EXCEEDED`) not an HTTP error; consumed/non-active mandate charge is `409 MANDATE_NOT_ACTIVE`; sessions expire 15 min; mandate objects expose `remaining` + `renewsAt` (cycle-tracking primitives for MandateShadow).
+- **2026-08-01** Hosted mode only for card entry/passkey (`iframe_url` redirect) → no Prava frontend SDK dependency at P0.
+- **2026-08-01** Sandbox passkeys are **real WebAuthn** (Touch ID / Face ID). New device flow: test card → OTP `456789` → passkey registration. Demo devices must be pre-bound during rehearsal so the recording never shows OTP fumbling.
+- **2026-08-01** Kickoff email: team-specific test card (in `.env`, never committed) with **max 30 transactions/day** — budget discipline: Day-1 validation ≤ 10; `429 TRIES_EXHAUSTED` = limit hit. `app/prava.ts` counts budget-relevant calls and refuses to run against non-sandbox hosts or non-`sk_test_` keys.
+- **2026-08-01** Production-access track offered in kickoff email → **declined** (sandbox-only red line; no demo value, adds KYC/review risk).
+- **2026-08-01** Exact submission deadline still to confirm from the Builder's Handbook (kickoff email arrived 08-01 09:45 local, "starts in 10 minutes" → 48h ≈ ends 08-03 ~10:00 local; earlier notes said Jul 31–Aug 2 — reconcile when the handbook link is at hand).
+- **2026-08-01** Repo initialized at kickoff. Private strategy notes (Chinese) and CLAUDE.md stay untracked; English design docs committed at T0 as the provenance baseline.

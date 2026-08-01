@@ -1,0 +1,24 @@
+# 凭证与本地环境 —— 永不入库（全局 CLAUDE.md 铁律）
+.env
+.env.*
+*.local
+
+# 私有策略笔记(公开提交仓库不含;工作区里照常存在)
+/AGENTIC_COMMERCE_WIKI.md
+/作战计划.md
+/设计会话启动提示词.md
+/CLAUDE.md
+
+# 本地数据
+*.sqlite
+*.sqlite3
+
+# 依赖与构建产物
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+dist/
+build/
+.DS_Store
