@@ -229,7 +229,7 @@ async function stageCheckout(resumeSessionId?: string, variantKey: VariantKey = 
 // Budget cost: 1 session + 3 charges = 4.
 
 async function stageStanding(): Promise<void> {
-  log("\n━━━ STANDING · weekly mandate at TokenUp, $100 per-charge cap ━━━");
+  log("\n━━━ STANDING · mandate_setup weekly $100 @ TokenUp — decisive birth test ━━━");
   const before = new Set((await safeListMandates()).map((m) => m.id));
   const validUntil = new Date(Date.now() + 8 * 7 * 24 * 3600 * 1000).toISOString();
 
@@ -237,6 +237,7 @@ async function stageStanding(): Promise<void> {
     total_amount: "100.00",
     vendor: VENDORS.tokenup,
     description: "PagerPay standing remedy mandate — TokenUp (weekly, $100/charge cap)",
+    effective_until_minutes: 20160, // long window, in case the born mandate's validUntil derives from it
     mandate_setup: {
       intent: "mandate_setup",
       recurring_frequency: "weekly",
@@ -246,19 +247,50 @@ async function stageStanding(): Promise<void> {
     },
   });
   log(`   session ${session.session_id} created, authorizeOnly=${session.authorizeOnly === true}, expires ${session.expires_at}`);
-  if (session.authorizeOnly !== true) {
-    finding("V1: mandate_setup session did NOT come back authorizeOnly=true — check request shape");
-  }
-  await approveViaBrowser("STANDING MANDATE (passkey #1)", session.iframe_url);
+  await approveViaBrowser("STANDING MANDATE (one-touch passkey on this device now)", session.iframe_url);
 
-  const mandate = await waitForNewActiveMandate(before, Date.now() + 14 * 60 * 1000);
-  log(`   ✅ V1 PASS — mandate ${mandate.id} is active`);
-  log(`   ${mandateBrief(mandate)}`);
-  log(`   raw: ${JSON.stringify(mandate)}`);
+  // Dual-mode completion: if the sandbox treats this as a disguised checkout it
+  // will mint credentials for the $100 "order" — settle them so the flow ends,
+  // then judge whatever mandate was born.
+  const deadline = Date.now() + 14 * 60 * 1000;
+  let fresh: Mandate[] = [];
+  let reported = false;
+  while (Date.now() < deadline) {
+    const r = await tolerant(() => getPaymentResult(session.session_id));
+    const li = r?.transactions[0]?.line_items[0];
+    if (r?.status === "failed") {
+      log(`   raw payment-result: ${JSON.stringify(r)}`);
+      finding(`standing: session failed (${r.transactions[0]?.error?.code ?? "?"}) — see raw`);
+      return;
+    }
+    if (!reported && r?.status === "awaiting_result" && li?.token) {
+      log(`   disguised-checkout path: credentials minted (token=${mask(li.token)}) — reporting APPROVED to settle`);
+      await reportSessionStatus(session.session_id, li.txn_ref_id, "APPROVED");
+      reported = true;
+    }
+    fresh = ((await tolerant(safeListMandates)) ?? []).filter((m) => !before.has(m.id));
+    if (fresh.length && (fresh.some((m) => m.status === "active") || reported || r?.status === "completed")) break;
+    await sleep(4000);
+  }
+  if (!fresh.length) {
+    finding("standing: no mandate appeared at all — mandate_setup inert AND no checkout-side registration; escalate");
+    return;
+  }
+  for (const m of fresh) log(`   fresh mandate raw: ${JSON.stringify(m)}`);
+  const mandate = fresh.find((m) => m.status === "active") ?? fresh[0];
   finding(
-    `V1: observe validUntil=${mandate.validUntil} renewsAt=${mandate.renewsAt} remaining=${mandate.remaining} — ` +
-      "if validUntil is ~15 min out, effective_until_minutes controls mandate life and we must set it explicitly",
+    `standing birth result: status=${mandate.status} frequency=${mandate.recurringFrequency} scope=${mandate.merchantScope} ` +
+      `merchant=${mandate.merchantName} validUntil=${mandate.validUntil} renewsAt=${mandate.renewsAt} — ` +
+      `mandate_setup fields ${mandate.recurringFrequency === "weekly" ? "HONORED" : "IGNORED"}`,
   );
+  if (mandate.status !== "active") {
+    finding(
+      "standing: no ACTIVE mandate obtainable — design.md contingency engages: standing policy enforced app-layer, " +
+        "purchases via real checkout sessions",
+    );
+    return;
+  }
+  log(`   ✅ ACTIVE standing mandate ${mandate.id} — running charge probes`);
 
   // Act-2 probe first (a failed charge should not consume the weekly cycle):
   // over-cap $250 against the $100 cap.
