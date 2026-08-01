@@ -97,8 +97,35 @@ async function approveViaBrowser(kind: string, iframeUrl: string): Promise<void>
 // ---------- Stage: checkout (E2E + mandate-birth probe) ----------
 // Budget cost: 1 session + (if a mandate appears) 1 charge probe.
 
-async function stageCheckout(resumeSessionId?: string): Promise<void> {
-  log("\n━━━ CHECKOUT · full E2E + probe: does completion register a chargeable mandate? ━━━");
+// A/B isolation ladder for the PROVISION_ERROR 403 seen on 2026-08-01:
+//   replica    — exact docs walkthrough shape (real-looking domain, small amount, default window)
+//   tokenup-real — our vendor name but a resolving URL, default window
+//   tokenup    — our vendor with invented .example domain + 14-day window (original attempt)
+const CHECKOUT_VARIANTS = {
+  replica: {
+    vendor: { name: "Example Store", url: "https://examplestore.com", country_code_iso2: "US" },
+    amount: "49.99",
+    description: "Docs-replica probe — Example Store",
+    effective_until_minutes: undefined as number | undefined,
+  },
+  "tokenup-real": {
+    vendor: { name: "TokenUp", url: "https://example.com", country_code_iso2: "US" },
+    amount: "49.99",
+    description: "PagerPay probe — TokenUp via resolving URL",
+    effective_until_minutes: undefined as number | undefined,
+  },
+  tokenup: {
+    vendor: VENDORS.tokenup,
+    amount: "100.00",
+    description: "PagerPay standing authorization probe — TokenUp ($100, 14-day window)",
+    effective_until_minutes: 20160 as number | undefined,
+  },
+} as const;
+type VariantKey = keyof typeof CHECKOUT_VARIANTS;
+
+async function stageCheckout(resumeSessionId?: string, variantKey: VariantKey = "tokenup"): Promise<void> {
+  const v = CHECKOUT_VARIANTS[variantKey];
+  log(`\n━━━ CHECKOUT[${variantKey}] · full E2E + probe: does completion register a chargeable mandate? ━━━`);
   const before = new Set((await safeListMandates()).map((m) => m.id));
 
   let sessionId: string;
@@ -107,10 +134,10 @@ async function stageCheckout(resumeSessionId?: string): Promise<void> {
     log(`   resuming existing session ${sessionId} (no new session created)`);
   } else {
     const session = await createSession({
-      total_amount: "100.00",
-      vendor: VENDORS.tokenup,
-      description: "PagerPay standing authorization probe — TokenUp ($100, 14-day window)",
-      effective_until_minutes: 20160, // 14 days — docs: how long "the resulting mandate" stays effective
+      total_amount: v.amount,
+      vendor: v.vendor,
+      description: v.description,
+      ...(v.effective_until_minutes ? { effective_until_minutes: v.effective_until_minutes } : {}),
     });
     sessionId = session.session_id;
     log(`   session ${sessionId} created, expires ${session.expires_at}`);
@@ -125,9 +152,15 @@ async function stageCheckout(resumeSessionId?: string): Promise<void> {
   }
   if (!result) throw new Error("payment-result unreachable for the whole window");
   log(`   payment-result status=${result.status}`);
+  const txnErr = result.transactions[0]?.error;
+  if (txnErr) log(`   transaction error: ${txnErr.code} — ${txnErr.message}`);
   const li = result.transactions[0]?.line_items[0];
-  if (!li) {
-    finding(`checkout: no line items in payment-result (status=${result.status}) — session likely expired or failed; rerun`);
+  if (!li || result.status === "failed") {
+    log(`   raw payment-result: ${JSON.stringify(result)}`);
+    finding(
+      `checkout: not completable (status=${result.status}${txnErr ? `, ${txnErr.code}` : ""}) — ` +
+        "if the hosted page said 'Authentication Failed', the 15-min session window lapsed; rerun and finish card+OTP+passkey within a few minutes",
+    );
     return;
   }
   log(`   ✅ E2E credentials minted — txn_ref=${li.txn_ref_id} amount=${li.total_amount} token=${mask(li.token)} exp=${li.expiry_month}/${li.expiry_year}`);
@@ -152,8 +185,8 @@ async function stageCheckout(resumeSessionId?: string): Promise<void> {
     return;
   }
 
-  log("\n   — charge probe: mint $60 against the checkout-born mandate, no passkey —");
-  const c = await chargeMandate(candidate.id, "60.00", "day1-checkout-born-probe");
+  log("\n   — charge probe: mint $10 against the checkout-born mandate, no passkey —");
+  const c = await chargeMandate(candidate.id, "10.00", "day1-checkout-born-probe");
   log(`   charge status=${c.status} txn=${c.transactionId} token=${mask(c.credentials?.token)} err=${c.errorCode ?? ""} ${c.errorMessage ?? ""}`);
   if (c.status === "failed") {
     finding("checkout: mandate exists but charge failed in-band — standing layer moves to app-layer policy (design.md contingency), transactions stay real via sessions");
@@ -323,7 +356,15 @@ async function main(): Promise<void> {
   const h = await health();
   log(`sandbox /health → ${h.status}`);
 
-  if (stage === "checkout" || stage === "all") await stageCheckout(process.argv[3]);
+  if (stage === "checkout" || stage === "all") {
+    const rest = process.argv.slice(3);
+    const resume = rest.find((a) => a.startsWith("ses_"));
+    const variantArg = rest.find((a) => !a.startsWith("ses_"));
+    if (variantArg && !(variantArg in CHECKOUT_VARIANTS)) {
+      throw new Error(`Unknown checkout variant "${variantArg}" — options: ${Object.keys(CHECKOUT_VARIANTS).join(", ")}`);
+    }
+    await stageCheckout(resume, (variantArg as VariantKey | undefined) ?? "tokenup");
+  }
   if (stage === "standing" || stage === "all") await stageStanding();
   if (stage === "onetime" || stage === "all") await stageOneTime();
 

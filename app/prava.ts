@@ -89,9 +89,15 @@ export interface MandateSetup {
   valid_until?: string;
 }
 
+export interface MerchantDetails {
+  name: string;
+  url: string;
+  country_code_iso2: string;
+}
+
 export function createSession(opts: {
   total_amount: string; // decimal string; becomes the per-charge amount cap
-  vendor: (typeof VENDORS)[VendorKey];
+  vendor: MerchantDetails;
   description: string;
   mandate_setup?: MandateSetup;
   effective_until_minutes?: number;
