@@ -1,0 +1,15 @@
+{
+  "vendor": "cloudburst",
+  "display_name": "CloudBurst",
+  "tagline": "Burst compute while you sleep.",
+  "skus": [
+    {
+      "sku": "cloudburst-burst-2x",
+      "name": "Burst Instances 2x",
+      "price": 90,
+      "class_served": "compute_overload",
+      "effect": { "metric": "cpu_util_pct", "delta": -40, "applies_after_s": 45, "note": "2x fleet for 24h" },
+      "description": "Doubles the worker fleet for 24 hours; queue drains as CPU headroom returns."
+    }
+  ]
+}

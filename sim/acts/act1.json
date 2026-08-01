@@ -1,0 +1,8 @@
+{
+  "name": "act1",
+  "title": "Act 1 — 02:14 quota burn (fully autonomous)",
+  "set_clock": "02:14",
+  "metric_presets": { "quota_remaining_pct": 62, "error_rate_5xx_pct": 0.2, "bandwidth_util_pct": 42 },
+  "faults": [{ "class": "quota_burn", "params": { "burn_pct_per_hr": 30 } }],
+  "notes": "Predictive: 62% quota at 30%/hr burn -> exhausts in ~2h04 (04:18), before the 07:00 morning line. Expected: unique diagnosis, no objection, all gates green, TokenUp Boost Pack $60 auto-purchase, quota +150% -> ETA pushed past morning, RESOLVED, aftermath card to morning queue. User asleep throughout."
+}

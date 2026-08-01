@@ -1,0 +1,23 @@
+{
+  "vendor": "tokenup",
+  "display_name": "TokenUp",
+  "tagline": "Emergency LLM quota, minted in minutes.",
+  "skus": [
+    {
+      "sku": "tokenup-boost-150",
+      "name": "Boost Pack",
+      "price": 60,
+      "class_served": "quota_burn",
+      "effect": { "metric": "quota_remaining_pct", "delta": 150, "applies_after_s": 20, "note": "+1.5x monthly quota, provisioned in ~20s" },
+      "description": "One-shot emergency top-up: +150% of monthly LLM API quota, live in about 20 seconds."
+    },
+    {
+      "sku": "tokenup-mega-400",
+      "name": "Mega Pack",
+      "price": 150,
+      "class_served": "quota_burn",
+      "effect": { "metric": "quota_remaining_pct", "delta": 400, "applies_after_s": 20, "note": "+4x monthly quota" },
+      "description": "Heavy top-up for sustained overruns: +400% of monthly quota."
+    }
+  ]
+}

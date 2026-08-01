@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["app", "vendors", "sim", "scripts"]
+  "include": ["app", "vendors", "sim", "scripts", "shared"]
 }

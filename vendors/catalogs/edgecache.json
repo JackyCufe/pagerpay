@@ -1,0 +1,23 @@
+{
+  "vendor": "edgecache",
+  "display_name": "EdgeCache",
+  "tagline": "CDN surge capacity on demand.",
+  "skus": [
+    {
+      "sku": "edgecache-standard-12",
+      "name": "Standard Pack",
+      "price": 80,
+      "class_served": "cdn_saturation",
+      "effect": { "metric": "bandwidth_util_pct", "delta": -12, "applies_after_s": 30, "note": "+12pt headroom" },
+      "description": "Modest edge capacity bump for routine traffic bumps (+12 points of headroom)."
+    },
+    {
+      "sku": "edgecache-surge-45",
+      "name": "Surge Pack",
+      "price": 250,
+      "class_served": "cdn_saturation",
+      "effect": { "metric": "bandwidth_util_pct", "delta": -45, "applies_after_s": 30, "note": "+45pt headroom, surge-grade" },
+      "description": "Surge-grade edge capacity for viral-traffic events (+45 points of headroom, live in ~30s)."
+    }
+  ]
+}

@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "day1": "tsx scripts/day1-validate.ts",
+    "vendors": "tsx vendors/main.ts",
+    "app": "tsx app/main.ts",
+    "act": "tsx scripts/act.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

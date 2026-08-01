@@ -1,0 +1,8 @@
+{
+  "name": "act2",
+  "title": "Act 2 — 03:40 CDN saturation (blocked at the boundary)",
+  "set_clock": "03:40",
+  "metric_presets": { "error_rate_5xx_pct": 0.3, "bandwidth_util_pct": 44 },
+  "faults": [{ "class": "cdn_saturation", "params": { "surge_util": 55, "tau_min": 8 } }],
+  "notes": "Reactive: traffic surge saturates CDN, 5xx climbs toward ~14%, bleed ~$126/hr. Only adequate remedy is EdgeCache Surge Pack $250 > $100 envelope cap -> gate 1 blocks -> wake-severity escalation with three-part card; non-spending mitigations (rate-limit + static degrade) applied while waiting. Approval -> one-time credential -> purchase -> recovery."
+}

@@ -1,0 +1,8 @@
+{
+  "name": "act3",
+  "title": "Act 3 — 04:30 quota burns again (two brakes at once)",
+  "set_clock": "04:30",
+  "metric_presets": { "quota_remaining_pct": 90 },
+  "faults": [{ "class": "quota_burn", "params": { "burn_pct_per_hr": 55 } }],
+  "notes": "MUST run after act1 in the same app lifetime: the recurrence links to act1's RESOLVED incident. 90% at 55%/hr -> ETA ~98min. Expected: diagnosis fine, gates 2-4 pass, but (a) TokenUp envelope already spent this cycle -> gate 1 refuses, (b) stop-loss: the incident chain already holds one autonomous purchase that did not durably fix the cause. One card says both. No purchase happens."
+}
