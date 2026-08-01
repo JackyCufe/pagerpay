@@ -144,9 +144,22 @@ async function stageCheckout(resumeSessionId?: string, variantKey: VariantKey = 
     await approveViaBrowser("FULL CHECKOUT (passkey #1)", session.iframe_url);
   }
 
+  // Sandbox reality: there is an undocumented intermediate status "processing"
+  // between pending and awaiting_result. Keep polling through BOTH, and only
+  // treat the result as ready once the line item actually carries a token.
   const deadline = Date.now() + 14 * 60 * 1000;
+  const settling = (r?: import("../app/prava.js").PaymentResult) =>
+    !r ||
+    r.status === "pending" ||
+    (r.status as string) === "processing" ||
+    (r.status === "awaiting_result" && !r.transactions[0]?.line_items[0]?.token);
   let result = await tolerant(() => getPaymentResult(sessionId));
-  while ((!result || result.status === "pending") && Date.now() < deadline) {
+  let lastStatus = "";
+  while (settling(result) && Date.now() < deadline) {
+    if (result && result.status !== lastStatus) {
+      lastStatus = result.status;
+      log(`   … payment-result status=${result.status}`);
+    }
     await sleep(4000);
     result = (await tolerant(() => getPaymentResult(sessionId))) ?? result;
   }
@@ -155,7 +168,7 @@ async function stageCheckout(resumeSessionId?: string, variantKey: VariantKey = 
   const txnErr = result.transactions[0]?.error;
   if (txnErr) log(`   transaction error: ${txnErr.code} — ${txnErr.message}`);
   const li = result.transactions[0]?.line_items[0];
-  if (!li || result.status === "failed") {
+  if (!li?.token || result.status === "failed") {
     log(`   raw payment-result: ${JSON.stringify(result)}`);
     finding(
       `checkout: not completable (status=${result.status}${txnErr ? `, ${txnErr.code}` : ""}) — ` +
