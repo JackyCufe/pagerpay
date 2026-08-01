@@ -146,6 +146,21 @@ export interface PaymentResult {
 export const getPaymentResult = (sessionId: string) =>
   req<PaymentResult>("GET", `/v1/sessions/${sessionId}/payment-result`);
 
+export const reportSessionStatus = (
+  sessionId: string,
+  txnRefId: string,
+  txn_status: "APPROVED" | "DECLINED",
+) =>
+  req<{ session_id?: string; status?: string; [k: string]: unknown }>(
+    "POST",
+    `/v1/sessions/${sessionId}/report-status`,
+    { txn_ref_id: txnRefId, txn_status },
+  );
+
+// Sandbox quirk: revoke requires a non-empty JSON body when Content-Type is set.
+export const revokeSession = (sessionId: string) =>
+  req<Record<string, unknown>>("POST", `/v1/sessions/${sessionId}/revoke`, {});
+
 // ---------- Mandates (camelCase) ----------
 
 export interface Mandate {

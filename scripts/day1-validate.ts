@@ -3,8 +3,16 @@
 // stage states its cost and the run prints total budget used at the end.
 //
 // Usage:
+//   npm run day1 -- checkout   E2E full checkout + probe: does completion register a chargeable mandate?
 //   npm run day1 -- standing   V1+V2: weekly standing mandate → charge → cycle probe
 //   npm run day1 -- onetime    V3: one-time mandate → charge → consumed → refusal
+//
+// 2026-08-01 sandbox reality (probes B/C/D): create-session silently DROPS the
+// mandate_setup block (no authorizeOnly in response; illegal combos accepted),
+// while the /v1/mandates machinery exists (proper MANDATE_NOT_FOUND errors).
+// The `checkout` stage tests the remaining birth-path hypothesis:
+// purchase_context.effective_until_minutes IS parsed, and docs say it controls
+// how long "the resulting mandate" stays effective after a checkout.
 //
 // V4 (mobile-browser passkey) is a manual step: open the printed iframe_url on
 // the phone instead of the desktop. V5 (merchant-side charge mechanics) was
@@ -17,10 +25,12 @@ import {
   chargeMandate,
   createSession,
   getMandate,
+  getPaymentResult,
   health,
   listMandates,
   PravaApiError,
   reportMandateCharge,
+  reportSessionStatus,
   type ChargeResponse,
   type Mandate,
 } from "../app/prava.js";
@@ -34,10 +44,36 @@ const mandateBrief = (m: Mandate) =>
   `status=${m.status} approved=${m.approvedAmount} spent=${m.spent ?? "?"} charges=${m.chargeCount ?? "?"} ` +
   `remaining=${m.remaining ?? "?"} renewsAt=${m.renewsAt ?? "?"} validUntil=${m.validUntil ?? "?"}`;
 
+// The customer is created lazily on first session — until then the filtered
+// mandate list 404s with CUSTOMER_NOT_FOUND. Treat that as "no mandates yet".
+async function safeListMandates(): Promise<Mandate[]> {
+  try {
+    return (await listMandates(OWNER.user_id)).mandates;
+  } catch (e) {
+    if (e instanceof PravaApiError && e.status === 404) return [];
+    throw e;
+  }
+}
+
+// Transient 5xx from the sandbox must not kill a stage mid-poll (learned the
+// hard way: a single 500 INTERNAL_ERROR aborted a run while waiting on the
+// human passkey). Retry-tolerant wrapper for anything inside a poll loop.
+async function tolerant<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof PravaApiError && e.status >= 500) {
+      log(`   … transient ${e.status} ${e.code}; retrying`);
+      return undefined;
+    }
+    throw e;
+  }
+}
+
 async function waitForNewActiveMandate(before: Set<string>, deadline: number): Promise<Mandate> {
   let lastPending = "";
   while (Date.now() < deadline) {
-    const { mandates } = await listMandates(OWNER.user_id);
+    const mandates = (await tolerant(safeListMandates)) ?? [];
     const fresh = mandates.filter((m) => !before.has(m.id));
     const active = fresh.find((m) => m.status === "active");
     if (active) return active;
@@ -58,12 +94,85 @@ async function approveViaBrowser(kind: string, iframeUrl: string): Promise<void>
   log("   Returning device: just the passkey.\n");
 }
 
+// ---------- Stage: checkout (E2E + mandate-birth probe) ----------
+// Budget cost: 1 session + (if a mandate appears) 1 charge probe.
+
+async function stageCheckout(resumeSessionId?: string): Promise<void> {
+  log("\n━━━ CHECKOUT · full E2E + probe: does completion register a chargeable mandate? ━━━");
+  const before = new Set((await safeListMandates()).map((m) => m.id));
+
+  let sessionId: string;
+  if (resumeSessionId) {
+    sessionId = resumeSessionId;
+    log(`   resuming existing session ${sessionId} (no new session created)`);
+  } else {
+    const session = await createSession({
+      total_amount: "100.00",
+      vendor: VENDORS.tokenup,
+      description: "PagerPay standing authorization probe — TokenUp ($100, 14-day window)",
+      effective_until_minutes: 20160, // 14 days — docs: how long "the resulting mandate" stays effective
+    });
+    sessionId = session.session_id;
+    log(`   session ${sessionId} created, expires ${session.expires_at}`);
+    await approveViaBrowser("FULL CHECKOUT (passkey #1)", session.iframe_url);
+  }
+
+  const deadline = Date.now() + 14 * 60 * 1000;
+  let result = await tolerant(() => getPaymentResult(sessionId));
+  while ((!result || result.status === "pending") && Date.now() < deadline) {
+    await sleep(4000);
+    result = (await tolerant(() => getPaymentResult(sessionId))) ?? result;
+  }
+  if (!result) throw new Error("payment-result unreachable for the whole window");
+  log(`   payment-result status=${result.status}`);
+  const li = result.transactions[0]?.line_items[0];
+  if (!li) {
+    finding(`checkout: no line items in payment-result (status=${result.status}) — session likely expired or failed; rerun`);
+    return;
+  }
+  log(`   ✅ E2E credentials minted — txn_ref=${li.txn_ref_id} amount=${li.total_amount} token=${mask(li.token)} exp=${li.expiry_month}/${li.expiry_year}`);
+
+  await reportSessionStatus(sessionId, li.txn_ref_id, "APPROVED");
+  const settled = await getPaymentResult(sessionId);
+  log(`   ✅ reported APPROVED → payment-result status=${settled.status}`);
+
+  // Mandate hunt: did the completed checkout register a mandate?
+  const after = await safeListMandates();
+  const fresh = after.filter((m) => !before.has(m.id));
+  log(`   mandate list: before=${before.size} after=${after.length} fresh=${fresh.length}`);
+  for (const m of fresh) log(`   fresh mandate ${m.id}: ${mandateBrief(m)}\n   raw: ${JSON.stringify(m)}`);
+
+  const candidate = fresh.find((m) => m.status === "active") ?? fresh[0];
+  if (!candidate) {
+    finding("checkout: completed checkout registered NO mandate — birth path still unknown in sandbox; escalate to Prava Discord");
+    return;
+  }
+  if (candidate.status !== "active") {
+    finding(`checkout: mandate ${candidate.id} registered but status=${candidate.status} — inspect whether it ever becomes chargeable`);
+    return;
+  }
+
+  log("\n   — charge probe: mint $60 against the checkout-born mandate, no passkey —");
+  const c = await chargeMandate(candidate.id, "60.00", "day1-checkout-born-probe");
+  log(`   charge status=${c.status} txn=${c.transactionId} token=${mask(c.credentials?.token)} err=${c.errorCode ?? ""} ${c.errorMessage ?? ""}`);
+  if (c.status === "failed") {
+    finding("checkout: mandate exists but charge failed in-band — standing layer moves to app-layer policy (design.md contingency), transactions stay real via sessions");
+    return;
+  }
+  await reportMandateCharge(candidate.id, c.transactionId, "DECLINED");
+  finding(
+    "checkout: STANDING PATH CONFIRMED — a completed checkout with long effective_until_minutes births an active mandate, " +
+      "and mandate-charge mints no-passkey credentials against it. (Probe charge settled DECLINED; nothing bought.)",
+  );
+  log(`   final mandate state: ${mandateBrief(await getMandate(candidate.id))}`);
+}
+
 // ---------- Stage: standing (V1 + V2 + Act-2 over-cap probe) ----------
 // Budget cost: 1 session + 3 charges = 4.
 
 async function stageStanding(): Promise<void> {
   log("\n━━━ STANDING · weekly mandate at TokenUp, $100 per-charge cap ━━━");
-  const before = new Set((await listMandates(OWNER.user_id)).mandates.map((m) => m.id));
+  const before = new Set((await safeListMandates()).map((m) => m.id));
   const validUntil = new Date(Date.now() + 8 * 7 * 24 * 3600 * 1000).toISOString();
 
   const session = await createSession({
@@ -152,7 +261,7 @@ async function stageStanding(): Promise<void> {
 
 async function stageOneTime(): Promise<void> {
   log("\n━━━ ONE-TIME · $250 escalation mandate at EdgeCache ━━━");
-  const before = new Set((await listMandates(OWNER.user_id)).mandates.map((m) => m.id));
+  const before = new Set((await safeListMandates()).map((m) => m.id));
 
   const session = await createSession({
     total_amount: "250.00",
@@ -214,6 +323,7 @@ async function main(): Promise<void> {
   const h = await health();
   log(`sandbox /health → ${h.status}`);
 
+  if (stage === "checkout" || stage === "all") await stageCheckout(process.argv[3]);
   if (stage === "standing" || stage === "all") await stageStanding();
   if (stage === "onetime" || stage === "all") await stageOneTime();
 
