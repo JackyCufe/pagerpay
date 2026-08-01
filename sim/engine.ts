@@ -125,7 +125,11 @@ export class SimEngine {
     // directions, and mixing them into one continuous history hands the
     // adversarial reviewer impossible physics (a quota counter that jumps UP
     // mid-window was correctly flagged as a metering artifact in live review).
+    // Capacity offsets and in-flight effects reset with the scene too —
+    // otherwise a prior act's purchased headroom skews this act's baseline.
     this.history.length = 0;
+    this.offsets = {};
+    this.pending = [];
     for (const f of script.faults) {
       // at_offset_min > 0 would need a scheduler; all current acts inject at 0.
       this.injectFault(f.class, f.params);

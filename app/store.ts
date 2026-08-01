@@ -113,7 +113,7 @@ export interface Envelope {
   id: string;
   vendor: string;
   cap: number;
-  status: "armed" | "spent" | "expired" | "revoked";
+  status: "arming" | "armed" | "spent" | "expired" | "revoked";
   cycle: string; // ISO week, e.g. "2026-W31"
   minted_at: string;
   valid_until: string;

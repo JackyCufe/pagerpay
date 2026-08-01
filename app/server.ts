@@ -89,6 +89,21 @@ export function buildServer(store: Store, engine: SimEngine, loop: AgentLoop): S
     }
   });
 
+  // Arm a live envelope (Setup scene / weekly re-arm). Costs 1 test-card txn.
+  app.post("/api/envelopes/arm", async ({ res, body }) => {
+    const b = body as { vendor?: string; cap?: number };
+    const vendor = b.vendor as "tokenup" | "edgecache" | "cloudburst" | undefined;
+    if (!vendor || !["tokenup", "edgecache", "cloudburst"].includes(vendor))
+      return json(res, 400, { error: { code: "BAD_VENDOR", message: "vendor must be tokenup|edgecache|cloudburst" } });
+    try {
+      const { armLiveEnvelope } = await import("./envelopes.js");
+      const out = await armLiveEnvelope(store, vendor, b.cap);
+      json(res, 200, { ok: true, envelope_id: out.envelope.id, checkout_url: out.checkout_url });
+    } catch (e) {
+      json(res, 400, { error: { code: "ARM_FAILED", message: e instanceof Error ? e.message : String(e) } });
+    }
+  });
+
   app.post("/api/pause", ({ res }) => {
     store.state.paused = true;
     store.event("mode", "PAUSED — agent drops to advise-only; nothing is bought without the human");

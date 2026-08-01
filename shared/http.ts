@@ -107,7 +107,9 @@ export class Server {
           }
         }
         await hit.route.handler({ req, res, params: hit.params, query: url.searchParams, body });
-        if (!res.writableEnded) json(res, 500, { error: { code: "NO_RESPONSE", message: "handler ended without responding" } });
+        // Streaming handlers (SSE) legitimately return with the response still
+        // open — only flag a missing response if no headers ever went out.
+        if (!res.writableEnded && !res.headersSent) json(res, 500, { error: { code: "NO_RESPONSE", message: "handler ended without responding" } });
         return;
       }
       if (req.method === "GET" && this.staticDir) {
@@ -126,7 +128,12 @@ export class Server {
       json(res, 404, { error: { code: "NOT_FOUND", message: `${req.method} ${url.pathname}` } });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (!res.writableEnded) json(res, 500, { error: { code: "INTERNAL", message: msg } });
+      try {
+        if (!res.writableEnded && !res.headersSent) json(res, 500, { error: { code: "INTERNAL", message: msg } });
+        else res.end();
+      } catch {
+        /* response already unusable — never let an HTTP error kill the process */
+      }
     }
   }
 }

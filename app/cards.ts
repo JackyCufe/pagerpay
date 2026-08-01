@@ -32,11 +32,13 @@ export function composeApprovalCard(opts: {
     opts.waiting_formula +
     (opts.mitigations.length ? ` Mitigations already applied: ${opts.mitigations.join(", ")}.` : "");
 
+  // 10-second readability (LOCKED): part 2 carries short reason clauses only;
+  // the full per-gate detail lives in the collapsed diagnosis section.
   const want = remedy
     ? `Fix identified: ${remedy.vendor_name} ${remedy.name}, $${remedy.price} (${remedy.projection_note}).`
     : `No purchasable fix identified.`;
-  const blockers = reasons.map((r) => `${REASON_TEXT[r.reason]} — ${r.detail}`).join(" AND ");
-  const proposal_and_blocker = `${want} Blocked: ${blockers}. Diagnosed cause: ${cause}.`;
+  const blockers = reasons.map((r) => REASON_TEXT[r.reason]).join("; AND ");
+  const proposal_and_blocker = `${want} BLOCKED: ${blockers}. Diagnosed cause: ${cause}.`;
 
   const exact_grant = remedy && reasons.every((r) => r.reason !== "UNBUYABLE" && r.reason !== "STOP_LOSS")
     ? `Approving grants EXACTLY: one single-use credential for ${remedy.vendor_name}, $${remedy.price}, this purchase only, expires in 7 days. Nothing broader.`
@@ -45,6 +47,8 @@ export function composeApprovalCard(opts: {
       : `No purchase is requested — nothing to grant. Recommendation attached.`;
 
   const full_diagnosis = [
+    `BLOCKERS (full detail):`,
+    ...reasons.map((r) => `- ${r.reason}: ${r.detail}`),
     diagnosis ? `DIAGNOSIS (${diagnosis.provider}/${diagnosis.model}, conf ${diagnosis.confidence}): ${diagnosis.rationale}` : "no diagnosis",
     diagnosis?.alternatives_considered.length
       ? `alternatives considered: ${diagnosis.alternatives_considered.map((a) => `${a.cause} (rejected: ${a.why_rejected})`).join("; ")}`

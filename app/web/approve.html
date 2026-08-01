@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>PagerPay — 3am approval</title>
+<style>
+  /* Phone-first: one screen, no scrolling, readable half-asleep (design.md §5). */
+  :root { --bg:#070b0e; --panel:#0d151c; --line:#1a2630; --ink:#c7d3dc; --dim:#5c6b77;
+    --green:#3dd68c; --amber:#ffb454; --red:#ff5c5c; --cyan:#4fc1ff;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--ink); font:14px/1.45 var(--mono);
+    min-height:100vh; display:flex; flex-direction:column; padding:18px 16px calc(18px + env(safe-area-inset-bottom)); }
+  .brand { font-size:15px; letter-spacing:.18em; font-weight:700; color:#e9f2f7; }
+  .brand span { color:var(--green); }
+  .when { font-size:11px; color:var(--amber); margin-top:2px; letter-spacing:.08em; }
+  .card { flex:1; display:flex; flex-direction:column; gap:14px; margin-top:18px; }
+  .reasons { font-size:11px; letter-spacing:.14em; color:var(--red); font-weight:700;
+    border:1px solid #5b2020; border-radius:5px; padding:8px 10px;
+    background:repeating-linear-gradient(-45deg, rgba(255,92,92,.12) 0 10px, rgba(0,0,0,0) 10px 20px); }
+  .part label { display:block; font-size:9px; letter-spacing:.2em; color:var(--dim); margin-bottom:4px; }
+  .part p { font-size:14.5px; line-height:1.5; }
+  .part.grant p { color:var(--cyan); font-weight:700; }
+  details { border-top:1px solid var(--line); padding-top:10px; }
+  summary { font-size:10px; letter-spacing:.16em; color:var(--dim); cursor:pointer; }
+  details pre { white-space:pre-wrap; font-size:11px; color:var(--dim); margin-top:8px; max-height:30vh; overflow:auto; }
+  .actions { display:flex; flex-direction:column; gap:10px; margin-top:auto; padding-top:16px; }
+  button { font:700 16px/1 var(--mono); letter-spacing:.12em; border:0; border-radius:8px; padding:17px 0; cursor:pointer; }
+  .approve { background:var(--cyan); color:#06222f; box-shadow:0 0 24px rgba(79,193,255,.35); }
+  .reject { background:transparent; color:var(--dim); border:1px solid var(--line); }
+  .done { text-align:center; padding:40px 0; font-size:15px; }
+  .done .big { font-size:40px; display:block; margin-bottom:12px; }
+  .passkey-link { display:block; text-align:center; background:var(--green); color:#06130c;
+    text-decoration:none; font-weight:700; letter-spacing:.1em; border-radius:8px; padding:17px 0; }
+  .hint { font-size:11px; color:var(--dim); text-align:center; }
+</style>
+</head>
+<body>
+<div class="brand">PAGER<span>PAY</span></div>
+<div class="when" id="when">…</div>
+<div class="card" id="card">loading…</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const qid = new URLSearchParams(location.search).get("id");
+
+async function load() {
+  const st = await fetch("/api/state").then((r) => r.json());
+  const ap = qid ? st.approvals.find((a) => a.id === qid) : st.approvals.find((a) => a.status === "pending");
+  $("#when").textContent = `virtual ${st.sim.virtual_hhmm} · the agent woke you`;
+  if (!ap) { $("#card").innerHTML = '<div class="done"><span class="big">😴</span>nothing waiting — go back to sleep</div>'; return; }
+  if (ap.status !== "pending") {
+    $("#card").innerHTML = `<div class="done"><span class="big">${ap.status === "approved" ? "✅" : "🚫"}</span>${esc(ap.status)}${ap.checkout_url ? `<a class="passkey-link" style="margin-top:20px" href="${esc(ap.checkout_url)}">CONTINUE TO PASSKEY →</a><p class="hint">Prava hosted page · Touch ID / Face ID</p>` : ""}</div>`;
+    return;
+  }
+  $("#card").innerHTML = `
+    <div class="reasons">BLOCKED: ${esc(ap.reasons_all.join(" + "))}</div>
+    <div class="part"><label>1 · WHAT BROKE, WHAT IT COSTS</label><p>${esc(ap.card.situation)}</p></div>
+    <div class="part"><label>2 · WHAT THE AGENT WANTS, WHAT STOPPED IT</label><p>${esc(ap.card.proposal_and_blocker)}</p></div>
+    <div class="part grant"><label>3 · WHAT YOU ARE APPROVING, EXACTLY</label><p>${esc(ap.card.exact_grant)}</p></div>
+    <details><summary>FULL DIAGNOSIS CHAIN</summary><pre>${esc(ap.card.full_diagnosis)}</pre></details>
+    <div class="actions">
+      ${ap.requested ? `<button class="approve" id="go">APPROVE · $${ap.requested.amount} SINGLE-USE</button>` : `<button class="approve" id="go">ACKNOWLEDGE</button>`}
+      <button class="reject" id="no">reject — I'll handle it myself</button>
+    </div>`;
+  $("#go").onclick = async () => {
+    $("#go").disabled = true; $("#go").textContent = "…";
+    const res = await fetch(`/api/approvals/${ap.id}/approve`, { method: "POST" }).then((r) => r.json());
+    if (res.checkout_url) {
+      $("#card").innerHTML = `<div class="done"><span class="big">🔐</span>one-time credential requested<a class="passkey-link" style="margin-top:20px" href="${esc(res.checkout_url)}">CONTINUE TO PASSKEY →</a><p class="hint">Prava hosted page · exactly this purchase, nothing broader</p></div>`;
+    } else {
+      $("#card").innerHTML = '<div class="done"><span class="big">✅</span>approved — the agent is buying now.<br>Watch the board, then go back to sleep.</div>';
+    }
+  };
+  $("#no").onclick = async () => {
+    await fetch(`/api/approvals/${ap.id}/reject`, { method: "POST" });
+    $("#card").innerHTML = '<div class="done"><span class="big">🚫</span>rejected — mitigations stay on,<br>the agent will not re-ask for this remedy.</div>';
+  };
+}
+load();
+</script>
+</body>
+</html>

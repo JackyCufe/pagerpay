@@ -86,6 +86,60 @@ export function spendEnvelope(store: Store, envelope: Envelope, purchase: Purcha
   store.event("envelope", `envelope ${envelope.id} (${envelope.vendor}) OPENED and spent on ${purchase.id} — re-arming requires the owner's passkey`);
 }
 
+/**
+ * Arm a REAL envelope: start a checkout whose single-use credential we hold.
+ * Costs 1 test-card transaction. The owner completes the passkey at the
+ * returned URL (Moment 1, design.md §5); the envelope flips to `armed` when
+ * credentials mint. 7-day validity requested via effective_until_minutes.
+ */
+export async function armLiveEnvelope(
+  store: Store,
+  vendorKey: VendorKey,
+  cap = ENVELOPE_CAP,
+  effectiveMinutes = 10080,
+): Promise<{ envelope: Envelope; checkout_url: string }> {
+  const cycle = isoWeek();
+  const existing = Object.values(store.state.envelopes).find(
+    (e) => e.vendor === vendorKey && e.cycle === cycle && (e.status === "armed" || e.status === "arming"),
+  );
+  if (existing) throw new Error(`${vendorKey} already has an ${existing.status} envelope this cycle (${existing.id})`);
+
+  const mint = await mintLiveCredential({
+    vendorKey,
+    amount: cap,
+    description: `PagerPay standing envelope — ${vendorKey} emergency cap, week ${cycle}`,
+    effective_minutes: effectiveMinutes,
+  });
+  const envelope: Envelope = {
+    id: store.newId("env"),
+    vendor: vendorKey,
+    cap,
+    status: "arming",
+    cycle,
+    minted_at: new Date().toISOString(),
+    valid_until: new Date(Date.now() + effectiveMinutes * 60_000).toISOString(),
+    mock: false,
+    prava_session_id: mint.session_id,
+  };
+  store.state.envelopes[envelope.id] = envelope;
+  store.event("envelope", `ARMING ${vendorKey} envelope $${cap} — owner passkey needed at ${mint.checkout_url}`);
+  store.touch();
+  void mint.credentials
+    .then(({ card, txn_ref_id }) => {
+      envelope.credentials = card;
+      envelope.txn_ref_id = txn_ref_id;
+      envelope.status = "armed";
+      store.event("envelope", `ARMED ${vendorKey} $${cap} (single-use credential held, valid until ${envelope.valid_until}) — the agent can now spend it at 3am without waking you`);
+      store.touch();
+    })
+    .catch((e) => {
+      envelope.status = "revoked";
+      store.event("error", `arming ${vendorKey} failed: ${e instanceof Error ? e.message : String(e)}`);
+      store.touch();
+    });
+  return { envelope, checkout_url: mint.checkout_url };
+}
+
 // ---------- live minting (real Prava sandbox; wired tomorrow AM) ----------
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

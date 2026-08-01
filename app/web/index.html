@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PagerPay — night watch</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="crt"></div>
+
+<header id="topbar">
+  <div class="wordmark">PAGER<span>PAY</span><em class="tagline">on-call procurement · four gates between the agent and your money</em></div>
+  <div class="clockwrap">
+    <div class="nightclock" id="clock">--:--</div>
+    <div class="clocksub"><span id="morning-eta">— until the human wakes</span></div>
+  </div>
+  <div class="modewrap">
+    <button class="mode-chip" id="mode-chip" title="click to pause / resume">AUTONOMOUS</button>
+    <div class="llm-chip" id="llm-chip">llm —</div>
+  </div>
+</header>
+
+<main>
+  <section id="left">
+    <div class="charts">
+      <div class="chartcard">
+        <div class="charthead"><h3>LLM QUOTA</h3><div class="chartlegend"><i class="sw quota"></i>quota % <i class="sw rpm"></i>llm req/min <span class="bignum" id="quota-now">—</span></div></div>
+        <canvas id="chart-quota" width="880" height="150"></canvas>
+        <div class="chartfoot" id="quota-foot">—</div>
+      </div>
+      <div class="chartcard">
+        <div class="charthead"><h3>EDGE / CDN</h3><div class="chartlegend"><i class="sw util"></i>bandwidth util % <i class="sw err"></i>5xx % <span class="bignum" id="edge-now">—</span></div></div>
+        <canvas id="chart-edge" width="880" height="150"></canvas>
+        <div class="chartfoot" id="edge-foot">—</div>
+      </div>
+    </div>
+
+    <div id="incident-zone">
+      <div class="zone-empty" id="incident-empty">ALL QUIET — watching signals</div>
+      <div id="incident-card" hidden>
+        <div class="inc-head">
+          <span class="inc-id" id="inc-id"></span>
+          <span class="inc-class" id="inc-class"></span>
+          <span class="inc-kind" id="inc-kind"></span>
+          <span class="inc-status" id="inc-status"></span>
+        </div>
+        <div class="pipeline" id="pipeline"></div>
+        <div class="brains">
+          <div class="brain" id="brain-dx"><div class="brain-role">DIAGNOSIS <b id="dx-model"></b></div><div class="brain-body" id="dx-body">—</div></div>
+          <div class="brain adversary" id="brain-rv"><div class="brain-role">ADVERSARIAL REVIEW <b id="rv-model"></b></div><div class="brain-body" id="rv-body">—</div></div>
+        </div>
+        <div class="gates" id="gates"></div>
+        <div class="brake" id="brake" hidden></div>
+        <div class="mitigations" id="mitigations" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <aside id="right">
+    <div id="approval-zone"></div>
+
+    <div class="panel">
+      <h3>ENVELOPES <span class="panel-sub">pre-authorized · single-use · $100/vendor/week</span></h3>
+      <div class="envelopes" id="envelopes"></div>
+    </div>
+
+    <div class="panel">
+      <h3>PURCHASES <span class="panel-sub" id="spend-total"></span></h3>
+      <div class="purchases" id="purchases"><div class="dim">none tonight</div></div>
+    </div>
+
+    <div class="panel grow">
+      <h3>NIGHT LOG <span class="panel-sub" id="morning-count"></span></h3>
+      <div class="ticker" id="ticker"></div>
+    </div>
+  </aside>
+</main>
+
+<footer id="director">
+  <span class="dim">director</span>
+  <button data-act="act1">ACT 1 · quota</button>
+  <button data-act="act2">ACT 2 · cdn</button>
+  <button data-act="act3">ACT 3 · again</button>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
