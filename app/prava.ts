@@ -16,9 +16,12 @@ if (!SECRET.startsWith("sk_test_")) {
 
 // Stable owner identity: card enrollment and passkey device-binding are keyed to
 // this customer, so it must never change between sessions.
+// PRAVA_OWNER_EMAIL (.env) overrides the invented default — hypothesis 2026-08-01:
+// card provisioning 403s when user_email doesn't match the team card's registered
+// holder, so the real participant email may be required.
 export const OWNER = {
-  user_id: "pagerpay-owner-jacky",
-  user_email: "pagerpay.owner@example.com",
+  user_id: process.env.PRAVA_OWNER_ID ?? "pagerpay-owner-jacky",
+  user_email: process.env.PRAVA_OWNER_EMAIL ?? "pagerpay.owner@example.com",
 } as const;
 
 // Demo roster (invented vendors — see docs/design.md §1).

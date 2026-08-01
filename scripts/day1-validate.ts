@@ -114,6 +114,14 @@ const CHECKOUT_VARIANTS = {
     description: "PagerPay probe — TokenUp via resolving URL",
     effective_until_minutes: undefined as number | undefined,
   },
+  // Same shape as replica; the only variable is the cardholder identity, which
+  // must come from PRAVA_OWNER_EMAIL in .env (the participant's real email).
+  identity: {
+    vendor: { name: "Example Store", url: "https://examplestore.com", country_code_iso2: "US" },
+    amount: "49.99",
+    description: "Identity probe — real cardholder email",
+    effective_until_minutes: undefined as number | undefined,
+  },
   tokenup: {
     vendor: VENDORS.tokenup,
     amount: "100.00",
@@ -125,7 +133,11 @@ type VariantKey = keyof typeof CHECKOUT_VARIANTS;
 
 async function stageCheckout(resumeSessionId?: string, variantKey: VariantKey = "tokenup"): Promise<void> {
   const v = CHECKOUT_VARIANTS[variantKey];
+  if (variantKey === "identity" && !process.env.PRAVA_OWNER_EMAIL) {
+    throw new Error("identity variant needs PRAVA_OWNER_EMAIL in .env (your real participant email) — add the line and rerun");
+  }
   log(`\n━━━ CHECKOUT[${variantKey}] · full E2E + probe: does completion register a chargeable mandate? ━━━`);
+  log(`   owner identity: ${OWNER.user_id} <${OWNER.user_email}>`);
   const before = new Set((await safeListMandates()).map((m) => m.id));
 
   let sessionId: string;
