@@ -25,10 +25,16 @@ export const OWNER = {
 } as const;
 
 // Demo roster (invented vendors — see docs/design.md §1).
+// Merchant URL is FIDO-gated: the hosted checkout's security check rejects
+// most hosts with FIDO_START_FAILED 400 — invented `.example` domains AND
+// example.org both failed; only example.com is confirmed to pass (bisected
+// live 2026-08-03, probes A/B + the edgecache arm attempt). Looks like a
+// sandbox allowlist, not a resolves-check. All vendors therefore share the
+// one known-good domain; vendor identity in this product is the NAME + key.
 export const VENDORS = {
-  tokenup: { name: "TokenUp", url: "https://tokenup.pagerpay.example", country_code_iso2: "US" },
-  edgecache: { name: "EdgeCache", url: "https://edgecache.pagerpay.example", country_code_iso2: "US" },
-  cloudburst: { name: "CloudBurst", url: "https://cloudburst.pagerpay.example", country_code_iso2: "US" },
+  tokenup: { name: "TokenUp", url: "https://example.com", country_code_iso2: "US" },
+  edgecache: { name: "EdgeCache", url: "https://example.com", country_code_iso2: "US" },
+  cloudburst: { name: "CloudBurst", url: "https://example.com", country_code_iso2: "US" },
 } as const;
 export type VendorKey = keyof typeof VENDORS;
 

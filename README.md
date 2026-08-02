@@ -77,11 +77,13 @@ Precisely and honestly:
 - **Protocol behavior we lean on.** Every completed checkout births a `one_time` mandate record that is instantly `consumed`; attempting to charge it again returns `409 MANDATE_NOT_ACTIVE`. Charge `reference` is an idempotency key.
 - **Safety rails.** `app/prava.ts` is the only file that touches the API and refuses to start against a non-sandbox host or a non-`sk_test_` key.
 
-### A sandbox bug, bisected and reported
+### A sandbox mystery, bisected twice — and our first bisection was wrong
 
-Sessions carrying a `mandate_setup` block reproducibly fail at the passkey ceremony (`FIDO_START_FAILED 400`, hosted page shows "Security Check Failed"), while an identical plain checkout minutes apart completes in one touch. We bisected this with control requests, kept the repro session ids, and reported it to Prava during the event.
+Day 1: sessions carrying a `mandate_setup` block died at the passkey ceremony (`FIDO_START_FAILED 400`, hosted page: "Security Check Failed") while a plain checkout completed in one touch. We blamed `mandate_setup`, reported it, and engaged the envelope contingency from the pre-event design ("if standing-mandate behavior diverges, enforce the standing policy at the application layer; every transaction still runs through real Prava sessions and credentials").
 
-The envelope layer is the *documented contingency* from the pre-event design ("if standing-mandate behavior diverges, enforce the standing policy at the application layer; every transaction still runs through real Prava sessions and credentials"). Gate 1's interface is unchanged, so true standing mandates (`weekly`, `max_charges`) slot back in behind `app/prava.ts` the moment the ceremony is fixed, with no design change.
+Night 2, arming the envelopes — **plain** checkouts started failing with the *same* error. A live probe matrix with the approver at the keyboard found the real trigger: **the merchant domain**. Our invented vendor hosts (`tokenup.pagerpay.example`) fail the FIDO security check; so does `example.org`; `example.com` passes — an allowlist, not a DNS check. The Day-1 bisection had been confounded: both of its arms carried an invented domain. Re-running the exact `mandate_setup` shape with an allowlisted domain **birthed an active weekly mandate**, and a mandate-charge against it minted single-use credentials with **no passkey at all** (probe charge settled `DECLINED`; mandate intact). Two smaller sandbox behaviors, learned the hard way and now handled: same-device FIDO ceremonies in rapid succession fail sporadically (arm envelopes serially, ~a minute apart), and a hosted session locks to the first browser context that opens it — so the approval flow can re-mint a one-time credential when the 3am tab dies before the passkey.
+
+So standing mandates *work*. The envelope layer stays anyway — **by design, not necessity**: one pre-minted single-use credential per vendor is what makes the stop-loss physical, which a multi-charge standing mandate cannot give. Gate 1's supply line can swap to `mandate-charge` behind an unchanged interface; that path is now proven at the API level, not just documented.
 
 ## What worked, what failed, what we learned
 
@@ -148,4 +150,4 @@ Required by the event's pre-existing-work rule, and stated plainly:
 - **LLM latency is real**: roughly 7s per diagnosis and 15s per adversarial review in live mode. The demo's virtual clock absorbs it; a production build would stream and parallelize.
 - **Single-node persistence**: in-memory state with a debounced JSON write-through (`data/state.json`, `--resume` to reload). No multi-tenant, no auth on the board.
 - **Reviewer lab diversity**: the design calls for a cross-lab reviewer; the build currently runs the documented degraded fallback (two OpenAI models with disjoint adversarial personas, provider recorded as `openai-fallback`) and auto-upgrades to Claude when an Anthropic key is present.
-- **Standing mandates** are represented by the envelope contingency until the reported sandbox FIDO bug is fixed (see above); the weekly-cycle bookkeeping is enforced at the application layer and disclosed here.
+- **Standing mandates** are proven working in the sandbox (active weekly mandate + passkey-free mandate-charge, see the bisection story above), but the shipped build deliberately supplies gate 1 from single-use envelopes instead: physical stop-loss beats mandate convenience for an autonomous night agent. The weekly-cycle bookkeeping is app-layer and disclosed here; the mandate-charge swap is a tested upgrade path.

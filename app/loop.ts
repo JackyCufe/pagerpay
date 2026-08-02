@@ -564,7 +564,12 @@ export class AgentLoop {
   async approve(approvalId: string): Promise<{ checkout_url?: string }> {
     const approval = this.store.state.approvals[approvalId];
     if (!approval) throw new Error(`approval ${approvalId} not found`);
-    if (approval.status !== "pending") throw new Error(`approval ${approvalId} is ${approval.status}`);
+    // Re-mint: approved but the hosted-checkout tab died before the passkey
+    // (sessions are single-context and expire in 15 min). Authorization was
+    // already given for exactly this purchase — only the ceremony restarts.
+    const isRemint = approval.status === "approved" && !!approval.requested && !approval.purchase_id;
+    if (approval.status !== "pending" && !isRemint) throw new Error(`approval ${approvalId} is ${approval.status}`);
+    if (isRemint) this.store.event("approval", `${approvalId} re-minting the one-time credential — previous session was lost before the passkey`);
     const incident = this.store.incident(approval.incident_id);
     if (!approval.requested) {
       approval.status = "approved";
