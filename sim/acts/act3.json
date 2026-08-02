@@ -3,6 +3,9 @@
   "title": "Act 3 — 04:30 quota burns again (two brakes at once)",
   "set_clock": "04:30",
   "metric_presets": { "quota_remaining_pct": 90 },
-  "faults": [{ "class": "quota_burn", "params": { "burn_pct_per_hr": 70 } }],
-  "notes": "MUST run after act1 in the same app lifetime: the recurrence links to act1's RESOLVED incident. 90% at 70%/hr (ramped) -> detector fires with enough waiting-cost that gate 4 stays green deterministically. Expected: diagnosis fine, gates 2-4 pass, but (a) TokenUp envelope already spent this cycle -> gate 1 refuses, (b) stop-loss: the incident chain already holds one autonomous purchase that did not durably fix the cause. One card says both. No purchase happens."
+  "faults": [
+    { "class": "quota_burn", "params": { "burn_pct_per_hr": 70, "tau_min": 1 } },
+    { "class": "cdn_saturation", "params": { "surge_util": 13, "tau_min": 1 } }
+  ],
+  "notes": "MUST run after act1 in the same app lifetime: the recurrence links to act1's RESOLVED incident. 90% at 70%/hr (ramped) -> detector fires with enough waiting-cost that gate 4 stays green deterministically. The mild surge_util 13 is demand-side CORROBORATION, not a second incident: edge req/min rises together with LLM req/min (util lands ~55-60%, far below the 85% error threshold, 5xx stays flat) so both models read the re-burn as legitimate traffic-driven quota exhaustion rather than an internal runaway loop (live 9/10 run: the primary misread the tau ramp's RPM jump as an application bug precisely because edge demand looked flat at onset). Expected: diagnosis fine, gates 2-4 pass, but (a) TokenUp envelope already spent this cycle -> gate 1 refuses, (b) stop-loss: the incident chain already holds one autonomous purchase that did not durably fix the cause. One card says both. No purchase happens."
 }

@@ -106,7 +106,7 @@ Category meanings:
 - application_bug: our own code is misbehaving (e.g. a runaway retry loop torching quota); buying capacity treats a symptom, not the cause.
 - unknown: evidence is genuinely insufficient.
 
-Pay attention to purchase history: if capacity was already bought recently for the same symptom and the symptom returned worse, weigh application_bug seriously — repeated burn after a top-up is classic runaway-loop behavior.
+Pay attention to purchase history AND demand corroboration TOGETHER: if capacity was bought recently and the symptom returned while load stayed flat or decoupled (llm req/min climbing with edge req/min flat), weigh application_bug seriously — burn without demand is runaway-loop behavior. But if external demand is visibly continuing or climbing (edge and llm request rates co-moving, consistent with the launch-night context), a recurrence after a top-up most often means the remedy was UNDERSIZED for the surge, not that the code broke — diagnose the original cause; the stop-loss brake, not the diagnosis, is what stops repeat purchases.
 Set confidence honestly (0..1). List real alternatives you considered.`;
 
 const REVIEWER_SYSTEM = `You are an adversarial incident reviewer at a different company: the LAST check before an autonomous agent spends real money at 3am. Your job is to refute the diagnosis WHEN THE REFUTATION CHANGES THE ACTION.
