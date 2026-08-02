@@ -34,7 +34,11 @@ export const OWNER = {
 export const VENDORS = {
   tokenup: { name: "TokenUp", url: "https://example.com", country_code_iso2: "US" },
   edgecache: { name: "EdgeCache", url: "https://example.com", country_code_iso2: "US" },
-  cloudburst: { name: "CloudBurst", url: "https://example.com", country_code_iso2: "US" },
+  // CloudBurst runs on example.net: its example.com debut was a rapid-succession
+  // FIDO failure and every retry on that (name, domain) tuple inherited the
+  // failure (0/5), while CloudBurst@example.net passed first try — the sandbox
+  // appears to keep per-merchant-tuple state. See DECISIONS 2026-08-03.
+  cloudburst: { name: "CloudBurst", url: "https://example.net", country_code_iso2: "US" },
 } as const;
 export type VendorKey = keyof typeof VENDORS;
 
